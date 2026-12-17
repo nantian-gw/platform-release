@@ -173,6 +173,8 @@ def test_nightly_performance_tolerates_echo_basic_kind_load_failure() -> None:
     assert "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in script
     echo_load = next(line for line in lines if "echo-basic" in line and "kind load" in line)
     assert "||" in echo_load
+    assert "::warning::" in echo_load
+    assert "echo_basic_load_output" in script
     for image in ('"${CONTROLPLANE_IMAGE}"', '"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
         line = next(line for line in lines if "kind load docker-image" in line and image in line)
         assert "||" not in line
@@ -194,13 +196,14 @@ def test_nightly_performance_tolerates_echo_basic_pull_failure_and_waits_for_reg
     data = load_workflow("nightly-conformance-perf.yml")
     steps = data["jobs"]["performance"]["steps"]
     pull_step = next(step for step in steps if step.get("name") == "Pull dataplane images")
-    pulls = pull_step["run"].splitlines()
+    pulls = pull_step["run"].replace("\\\n", " ").splitlines()
     echo_pull = next(
         line
         for line in pulls
         if "docker pull registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in line
     )
-    assert "|| true" in echo_pull
+    assert "||" in echo_pull
+    assert "::warning::" in echo_pull
     for image in ('"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
         line = next(line for line in pulls if "docker pull" in line and image in line)
         assert "||" not in line
