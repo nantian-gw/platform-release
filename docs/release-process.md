@@ -127,13 +127,30 @@ Local command:
 
 This calls `tools/releasectl.py promote-release`, which:
 
-- verifies the candidate summary status is `passed`
+- validates the candidate manifest and summary against the repository schemas
+- verifies the candidate summary status is `passed` and writes nothing when it
+  is not
 - copies `releases/<candidate>/` to `releases/<final>/`
 - copies `results/<candidate>/` to `results/<final>/`
-- rewrites the final manifest status to `released`
-- rewrites the final summary `platformVersion`
+- rewrites the final manifest `platformVersion` and status to `released`
+- rewrites `release-notes.md` title and status for the final version
+- rewrites `compatibility.yaml` `platformVersion` while preserving the actual
+  component versions
+- rewrites the final summary `platformVersion` and re-runs `render_results` so
+  `test-matrix.md`, `conformance.md`, and `artifacts.yaml` reflect the final
+  version and recorded check statuses
+- validates the final manifest and summary schemas and requires the final
+  summary status to be `passed` before writing the released tree
+
+Component tags stay pinned to the immutable component tags recorded in the
+candidate manifest; promotion changes only platform-level version fields.
+`release-notes.md`, `compatibility.yaml`, and the rendered results therefore
+keep the actual component versions while using the final platform version in
+titles, status lines, and `platformVersion` fields.
 
 The promotion command refuses to overwrite an existing final release tree.
+Run `tools/releasectl.py validate-promoted-release --repo-root . --version
+<final-version>` to verify that an existing final tree is consistent.
 
 ## 6. Publish The Final Release
 
@@ -149,6 +166,8 @@ Inputs:
 The workflow:
 
 - runs the promotion logic
+- validates the final tree with `validate-promoted-release` so stale candidate
+  headers or a non-passed summary block tagging and publication
 - commits the new final `releases/` and `results/` directories
 - creates the corresponding git tag
 - pushes `main`

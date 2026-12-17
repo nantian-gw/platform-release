@@ -45,6 +45,12 @@ jobs:
           fi
 
           ./scripts/promote-release.sh "${{ inputs.candidate_version }}" "${{ inputs.final_version }}"
+      - name: Validate promoted release tree
+        shell: bash
+        run: |
+          .venv/bin/python3 tools/releasectl.py validate-promoted-release \
+            --repo-root . \
+            --version "${{ inputs.final_version }}"
       - name: Configure Git identity
         run: |
           git config user.name "github-actions[bot]"

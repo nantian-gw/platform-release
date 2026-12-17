@@ -288,6 +288,26 @@ def markdown_table_cell(value: object) -> str:
     return str(value).replace("\n", " ").replace("|", "\\|")
 
 
+def render_release_notes(manifest: dict, status: str) -> str:
+    lines = [
+        f"# {manifest['platformVersion']} Release Notes",
+        "",
+        f"Status: {status}",
+        "",
+        "## Component Tags",
+        "",
+    ]
+    for name, component in manifest["components"].items():
+        lines.append(f"- {name}: `{component['tag']}`")
+    return "\n".join(lines) + "\n"
+
+
+def render_compatibility(compatibility: dict, final_version: str) -> dict:
+    rendered = dict(compatibility)
+    rendered["platformVersion"] = final_version
+    return rendered
+
+
 def promote_release(repo_root: Path, candidate_version: str, final_version: str) -> None:
     candidate_release = repo_root / "releases" / candidate_version
     candidate_results = repo_root / "results" / candidate_version
@@ -301,17 +321,77 @@ def promote_release(repo_root: Path, candidate_version: str, final_version: str)
     if final_release.exists() or final_results.exists():
         raise ValueError("final release already exists")
 
+    manifest_schema = load_schema(repo_root / "schemas/manifest.schema.json")
+    summary_schema = load_schema(repo_root / "schemas/summary.schema.json")
+
+    manifest = load_yaml(candidate_release / "manifest.yaml")
+    compatibility = load_yaml(candidate_release / "compatibility.yaml")
+    jsonschema.validate(manifest, manifest_schema)
+    jsonschema.validate(summary, summary_schema)
+
+    final_manifest = dict(manifest)
+    final_manifest["platformVersion"] = final_version
+    final_manifest["status"] = "released"
+    final_summary = dict(summary)
+    final_summary["platformVersion"] = final_version
+    final_compatibility = render_compatibility(compatibility, final_version)
+    jsonschema.validate(final_manifest, manifest_schema)
+    jsonschema.validate(final_summary, summary_schema)
+    if final_summary["status"] != "passed":
+        raise ValueError("candidate summary status passed is required before promotion")
+
     shutil.copytree(candidate_release, final_release)
     shutil.copytree(candidate_results, final_results)
 
-    manifest = load_yaml(final_release / "manifest.yaml")
-    manifest["platformVersion"] = final_version
-    manifest["status"] = "released"
-    dump_yaml(final_release / "manifest.yaml", manifest)
-
-    final_summary = load_yaml(final_results / "summary.yaml")
-    final_summary["platformVersion"] = final_version
+    dump_yaml(final_release / "manifest.yaml", final_manifest)
+    atomic_write_text(
+        final_release / "release-notes.md",
+        render_release_notes(final_manifest, "released"),
+    )
+    dump_yaml(final_release / "compatibility.yaml", final_compatibility)
     dump_yaml(final_results / "summary.yaml", final_summary)
+    render_results(
+        final_results / "summary.yaml",
+        final_results / "test-matrix.md",
+        final_results / "conformance.md",
+        final_results / "artifacts.yaml",
+    )
+
+
+def validate_promoted_release(repo_root: Path, version: str) -> None:
+    release_dir = repo_root / "releases" / version
+    results_dir = repo_root / "results" / version
+
+    manifest = load_yaml(release_dir / "manifest.yaml")
+    summary = load_yaml(results_dir / "summary.yaml")
+    compatibility = load_yaml(release_dir / "compatibility.yaml")
+    jsonschema.validate(manifest, load_schema(repo_root / "schemas/manifest.schema.json"))
+    jsonschema.validate(summary, load_schema(repo_root / "schemas/summary.schema.json"))
+
+    if manifest["platformVersion"] != version:
+        raise ValueError(f"final manifest platformVersion must be {version}")
+    if summary["platformVersion"] != version:
+        raise ValueError(f"final summary platformVersion must be {version}")
+    if compatibility["platformVersion"] != version:
+        raise ValueError(f"final compatibility platformVersion must be {version}")
+    if manifest["status"] != "released":
+        raise ValueError("final manifest status must be released")
+    if summary["status"] != "passed":
+        raise ValueError("final summary status must be passed")
+
+    notes_lines = (release_dir / "release-notes.md").read_text(encoding="utf-8").splitlines()
+    if not notes_lines or notes_lines[0] != f"# {version} Release Notes":
+        raise ValueError(f"release-notes.md must start with '# {version} Release Notes'")
+    if "Status: released" not in notes_lines:
+        raise ValueError("release-notes.md must report Status: released")
+
+    matrix_lines = (results_dir / "test-matrix.md").read_text(encoding="utf-8").splitlines()
+    if not matrix_lines or matrix_lines[0] != f"# {version} Test Matrix":
+        raise ValueError(f"test-matrix.md must start with '# {version} Test Matrix'")
+
+    conformance_lines = (results_dir / "conformance.md").read_text(encoding="utf-8").splitlines()
+    if not conformance_lines or conformance_lines[0] != f"# {version} Conformance":
+        raise ValueError(f"conformance.md must start with '# {version} Conformance'")
 
 
 def parse_args() -> argparse.Namespace:
@@ -337,6 +417,10 @@ def parse_args() -> argparse.Namespace:
     promote_parser.add_argument("--candidate", required=True)
     promote_parser.add_argument("--final", required=True)
 
+    validate_promoted_parser = subparsers.add_parser("validate-promoted-release")
+    validate_promoted_parser.add_argument("--repo-root", required=True, type=Path)
+    validate_promoted_parser.add_argument("--version", required=True)
+
     return parser.parse_args()
 
 
@@ -355,6 +439,8 @@ def main() -> None:
         render_results(args.summary, args.matrix, args.conformance, args.artifacts)
     elif args.command == "promote-release":
         promote_release(args.repo_root, args.candidate, args.final)
+    elif args.command == "validate-promoted-release":
+        validate_promoted_release(args.repo_root, args.version)
 
 
 if __name__ == "__main__":
