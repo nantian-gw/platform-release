@@ -282,8 +282,12 @@ jobs:
           # echo-basic is a multi-platform manifest list; docker only pulls linux/amd64,
           # so `ctr images import --all-platforms` fails on the missing content digests.
           # The kind node pulls the image directly from the registry when the pod starts.
-          echo_basic_load_output=$(kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0 --name "${CLUSTER_NAME}" 2>&1) \
-            || echo "::warning::kind load of echo-basic failed (multi-platform content digest not present); the node will pull it from the registry: ${echo_basic_load_output}"
+          echo_basic_load_output=$(kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0 --name "${CLUSTER_NAME}" 2>&1) || {
+            echo_basic_load_output="${echo_basic_load_output//'%'/%25}"
+            echo_basic_load_output="${echo_basic_load_output//$'\r'/%0D}"
+            echo_basic_load_output="${echo_basic_load_output//$'\n'/%0A}"
+            echo "::warning::kind load of echo-basic failed (multi-platform content digest not present); the node will pull it from the registry: ${echo_basic_load_output}"
+          }
           kind load docker-image peterevans/vegeta:latest --name "${CLUSTER_NAME}"
 
       - name: Deploy Nantian Gateway

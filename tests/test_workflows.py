@@ -171,10 +171,12 @@ def test_nightly_performance_tolerates_echo_basic_kind_load_failure() -> None:
     lines = script.replace("\\\n", " ").splitlines()
 
     assert "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in script
-    echo_load = next(line for line in lines if "echo-basic" in line and "kind load" in line)
-    assert "||" in echo_load
-    assert "::warning::" in echo_load
+    assert "|| {" in script
     assert "echo_basic_load_output" in script
+    assert "%25" in script
+    assert "%0D" in script
+    assert "%0A" in script
+    assert 'echo "::warning::kind load of echo-basic failed' in script
     for image in ('"${CONTROLPLANE_IMAGE}"', '"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
         line = next(line for line in lines if "kind load docker-image" in line and image in line)
         assert "||" not in line
