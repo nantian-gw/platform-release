@@ -163,6 +163,33 @@ def test_nightly_performance_resource_sampler_falls_back_to_kubelet_summary() ->
     assert "app=nantian-gw-dataplane" in script
 
 
+def test_nightly_performance_tolerates_echo_basic_kind_load_failure() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["performance"]["steps"]
+    load_step = next(step for step in steps if step.get("name") == "Load images into kind")
+    script = load_step["run"]
+    lines = script.replace("\\\n", " ").splitlines()
+
+    assert "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in script
+    echo_load = next(line for line in lines if "echo-basic" in line and "kind load" in line)
+    assert "||" in echo_load
+    for image in ('"${CONTROLPLANE_IMAGE}"', '"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
+        line = next(line for line in lines if "kind load docker-image" in line and image in line)
+        assert "||" not in line
+
+
+def test_nightly_conformance_tolerates_echo_basic_kind_load_failure() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["conformance"]["steps"]
+    load_step = next(step for step in steps if step.get("name") == "Load images into kind")
+
+    assert (
+        "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0"
+        in load_step["run"]
+    )
+    assert "|| true" in load_step["run"]
+
+
 def test_nightly_performance_resource_samples_include_diagnostics() -> None:
     data = load_workflow("nightly-conformance-perf.yml")
     steps = data["jobs"]["performance"]["steps"]
