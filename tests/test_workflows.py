@@ -190,6 +190,30 @@ def test_nightly_conformance_tolerates_echo_basic_kind_load_failure() -> None:
     assert "|| true" in load_step["run"]
 
 
+def test_nightly_performance_tolerates_echo_basic_pull_failure_and_waits_for_registry_pull() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["performance"]["steps"]
+    pull_step = next(step for step in steps if step.get("name") == "Pull dataplane images")
+    pulls = pull_step["run"].splitlines()
+    echo_pull = next(
+        line
+        for line in pulls
+        if "docker pull registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in line
+    )
+    assert "|| true" in echo_pull
+    for image in ('"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
+        line = next(line for line in pulls if "docker pull" in line and image in line)
+        assert "||" not in line
+
+    deploy_step = next(
+        step for step in steps if step.get("name") == "Deploy backend + Gateway (multi-path)"
+    )
+    assert (
+        "kubectl wait --for=condition=ready pod/perf-backend -n nantian-gw --timeout=180s"
+        in deploy_step["run"]
+    )
+
+
 def test_nightly_performance_resource_samples_include_diagnostics() -> None:
     data = load_workflow("nightly-conformance-perf.yml")
     steps = data["jobs"]["performance"]["steps"]

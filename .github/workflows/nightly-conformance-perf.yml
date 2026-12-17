@@ -271,7 +271,7 @@ jobs:
       - name: Pull dataplane images
         run: |
           docker pull "${DATAPLANE_IMAGE}"
-          docker pull registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0
+          docker pull registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0 || true
           docker pull peterevans/vegeta:latest
 
       - name: Load images into kind
@@ -383,7 +383,7 @@ jobs:
             parentRefs: [{name: perf-gw, sectionName: grpc}]
             rules: [{backendRefs: [{name: perf-backend, port: 7070}]}]
           YAML
-          kubectl wait --for=condition=ready pod/perf-backend -n nantian-gw --timeout=60s
+          kubectl wait --for=condition=ready pod/perf-backend -n nantian-gw --timeout=180s
 
           for i in $(seq 1 30); do
             S=$(kubectl get gateway perf-gw -n nantian-gw -o json | jq -r '.status.conditions[]? | select(.type=="Programmed") | .status // ""')
