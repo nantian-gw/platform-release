@@ -106,8 +106,10 @@ automates the same validation path for repository changes.
 Key behavior:
 
 - it always runs repository unit tests
-- it only installs Go, Rust, Node.js, Helm, kubectl, kind, and kustomize when
-  a `releases/*/manifest.yaml` file changed
+- it only installs Go, Rust, Node.js, Helm, kubectl, kind, kustomize, and Buf
+  when a `releases/*/manifest.yaml` file changed
+- it skips changed manifests whose status is `retracted`, since retracted
+  release trees are historical and are not candidates for promotion
 - it validates each changed manifest and uploads `results/` plus `.work/` as
   artifacts
 
