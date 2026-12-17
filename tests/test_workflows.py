@@ -175,3 +175,32 @@ def test_nightly_performance_resource_samples_include_diagnostics() -> None:
     assert "kubectl-top" in script
     assert "cpu_m" in script
     assert "mem_mi" in script
+
+
+def test_nightly_performance_regression_gate_fails_job() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["commit-results"]["steps"]
+
+    regression_step = next(
+        step for step in steps if step.get("name") == "Check performance regression"
+    )
+    assert regression_step["id"] == "perf_regression"
+    assert regression_step.get("continue-on-error") is not True
+    assert (
+        regression_step["env"]["REQUIRE_PERF_DATA"]
+        == "${{ needs.performance.result == 'success' && '1' || '0' }}"
+    )
+
+    commit_step = next(
+        step
+        for step in steps
+        if step.get("name") == "Commit and push results (summary only, raw logs archived)"
+    )
+    assert "always()" in commit_step["if"]
+    assert "!cancelled()" in commit_step["if"]
+
+    fail_step = next(
+        step for step in steps if step.get("name") == "Fail on performance regression"
+    )
+    assert "steps.perf_regression.outputs.regression == 'true'" in fail_step["if"]
+    assert fail_step["run"].strip() == "exit 1"

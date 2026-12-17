@@ -19,11 +19,27 @@ CPU_THRESHOLD="${CPU_THRESHOLD:-30}"                  # percent
 MEMORY_THRESHOLD="${MEMORY_THRESHOLD:-25}"            # percent
 THROUGHPUT_THRESHOLD="${THROUGHPUT_THRESHOLD:-15}"    # percent
 BASELINE_DAYS="${BASELINE_DAYS:-7}"
+REQUIRE_PERF_DATA="${REQUIRE_PERF_DATA:-0}"
+
+REGRESSION=false
+
+mark_regression() {
+  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    echo "regression=true" >> "$GITHUB_OUTPUT"
+  fi
+  REGRESSION=true
+}
 
 today=$(date -u +%Y-%m-%d)
 today_file="${RESULTS_DIR}/${today}/performance.json"
 
 if [[ ! -f "$today_file" ]]; then
+  if [[ "${REQUIRE_PERF_DATA}" == "1" ]]; then
+    echo "::error::No performance data for today ($today) although the performance job succeeded."
+    mark_regression
+    echo "=== PERFORMANCE DATA MISSING ==="
+    exit 1
+  fi
   echo "No performance data for today ($today), skipping regression check."
   exit 0
 fi
@@ -58,13 +74,6 @@ get_mem_avg() {
 
 get_saturation_rps() {
   jq -r '.saturation.throughput_rps // empty' "$1" 2>/dev/null
-}
-
-mark_regression() {
-  if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-    echo "regression=true" >> "$GITHUB_OUTPUT"
-  fi
-  REGRESSION=true
 }
 
 today_p99=$(get_p99 "$today_file")
@@ -116,8 +125,6 @@ median_mem=$(printf '%s\n' "${baseline_mem[@]}" | sort -n | awk '{a[NR]=$1} END{
 median_tput=$(printf '%s\n' "${baseline_tput[@]}" | sort -n | awk '{a[NR]=$1} END{if (NR%2==1) print a[(NR+1)/2]; else print (a[NR/2]+a[NR/2+1])/2}')
 
 echo "Baseline (median of ${#baseline_p99[@]} days): P99=${median_p99}ms, CPU=${median_cpu}m, Mem=${median_mem}Mi, SaturationRPS=${median_tput:-N/A}"
-
-REGRESSION=false
 
 # Check P99 regression
 if [[ -n "$today_p99" && "$today_p99" != "null" && -n "$median_p99" ]]; then
