@@ -50,6 +50,16 @@ jobs:
             mapfile -t manifests < <(git diff --name-only "${base_sha}" "${head_sha}" -- 'releases/*/manifest.yaml')
           fi
 
+          selected=()
+          for manifest in "${manifests[@]}"; do
+            if [[ -f "${manifest}" ]] && grep -Eq '^status:[[:space:]]*retracted[[:space:]]*$' "${manifest}"; then
+              echo "Skipping retracted manifest: ${manifest}"
+              continue
+            fi
+            selected+=("${manifest}")
+          done
+          manifests=("${selected[@]}")
+
           if [[ "${#manifests[@]}" -eq 0 ]]; then
             {
               echo "has_manifests=false"
@@ -118,6 +128,30 @@ jobs:
           echo "${expected_hash}  /tmp/kind" | sha256sum --check
           sudo install -m 0755 /tmp/kind /usr/local/bin/kind
           kind --version
+      - name: Install Buf CLI
+        if: steps.changed-manifests.outputs.has_manifests == 'true'
+        shell: bash
+        env:
+          BUF_VERSION: 1.70.0
+        run: |
+          case "$(uname -m)" in
+            x86_64|amd64)
+              buf_arch="x86_64"
+              ;;
+            aarch64|arm64)
+              buf_arch="aarch64"
+              ;;
+            *)
+              echo "Unsupported runner architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-${buf_arch}" -o "$RUNNER_TEMP/bin/buf"
+          chmod +x "$RUNNER_TEMP/bin/buf"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/buf" --version
       - uses: imranismail/setup-kustomize@2ba527d4d055ab63514ba50a99456fc35684947f
         if: steps.changed-manifests.outputs.has_manifests == 'true'
       - name: Install dependencies
