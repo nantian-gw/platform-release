@@ -318,6 +318,101 @@ def test_summary_schema_accepts_status_only_and_command_evidence_checks() -> Non
     )
 
 
+def promotable_manifest_payload() -> dict:
+    components = {
+        name: {
+            "repo": f"https://github.com/nantian-gw/{name}",
+            "tag": "v2026.06.0-rc1",
+            "commit": f"{index}" * 40,
+        }
+        for index, name in enumerate(
+            ["gateway", "dataplane", "proto", "dashboard", "website", "helm-charts"],
+            start=1,
+        )
+    }
+    return {
+        "platformVersion": "v2026.06.0-rc1",
+        "baseRelease": None,
+        "status": "candidate",
+        "releaseDate": "2026-06-16",
+        "components": components,
+        "artifacts": {
+            "containerImages": {
+                "gateway": "ghcr.io/nantian-gw/nantian-controlplane@sha256:" + "a" * 64,
+                "dataplane": "ghcr.io/nantian-gw/dataplane@sha256:" + "b" * 64,
+            },
+            "helmChart": {
+                "name": "nantian-gw",
+                "version": "0.2.3",
+                "repo": "https://chart.nantian.dev",
+            },
+        },
+    }
+
+
+def promotable_summary_payload(status: str = "passed") -> dict:
+    return {
+        "platformVersion": "v2026.06.0-rc1",
+        "status": status,
+        "checks": {
+            "gateway-build": {
+                "status": status,
+                "command": "make build",
+                "repo": "gateway",
+                "scope": "component",
+            },
+            "gateway-api-conformance": {
+                "status": status,
+                "command": "make conformance",
+                "repo": "gateway",
+                "scope": "platform",
+            },
+        },
+        "artifacts": {
+            "githubRun": "https://github.com/nantian-gw/platform-release/actions/runs/123456789",
+        },
+    }
+
+
+def write_promotable_candidate(tmp_path: Path, *, summary_status: str = "passed") -> None:
+    source_repo_root = Path(__file__).resolve().parents[1]
+    shutil.copytree(source_repo_root / "schemas", tmp_path / "schemas")
+
+    releases_root = tmp_path / "releases/v2026.06.0-rc1"
+    results_root = tmp_path / "results/v2026.06.0-rc1"
+    write_yaml(releases_root / "manifest.yaml", promotable_manifest_payload())
+    (releases_root / "release-notes.md").write_text(
+        "# v2026.06.0-rc1 Release Notes\n\nStatus: candidate\n",
+        encoding="utf-8",
+    )
+    write_yaml(
+        releases_root / "compatibility.yaml",
+        {
+            "platformVersion": "v2026.06.0-rc1",
+            "compatibility": {
+                "gateway": {
+                    "dataplane": "v2026.06.0-rc1",
+                    "proto": "v2026.06.0-rc1",
+                },
+                "helmChart": {"chartVersion": "0.2.3"},
+            },
+        },
+    )
+    write_yaml(results_root / "summary.yaml", promotable_summary_payload(summary_status))
+    (results_root / "test-matrix.md").write_text(
+        "# v2026.06.0-rc1 Test Matrix\n\nPending validation.\n",
+        encoding="utf-8",
+    )
+    (results_root / "conformance.md").write_text(
+        "# v2026.06.0-rc1 Conformance\n\nPending validation.\n",
+        encoding="utf-8",
+    )
+    write_yaml(
+        results_root / "artifacts.yaml",
+        {"githubRun": "", "failure": ""},
+    )
+
+
 def test_promote_release_requires_passed_summary(tmp_path: Path) -> None:
     releases_root = tmp_path / "releases/v2026.06.0-rc1"
     results_root = tmp_path / "results/v2026.06.0-rc1"
@@ -327,6 +422,125 @@ def test_promote_release_requires_passed_summary(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="status passed"):
         releasectl.promote_release(tmp_path, "v2026.06.0-rc1", "v2026.06.0")
+
+    assert not (tmp_path / "releases/v2026.06.0").exists()
+    assert not (tmp_path / "results/v2026.06.0").exists()
+
+
+def test_promote_release_rewrites_all_final_artifacts(tmp_path: Path) -> None:
+    write_promotable_candidate(tmp_path)
+
+    releasectl.promote_release(tmp_path, "v2026.06.0-rc1", "v2026.06.0")
+
+    final_release = tmp_path / "releases/v2026.06.0"
+    final_results = tmp_path / "results/v2026.06.0"
+
+    manifest = releasectl.load_yaml(final_release / "manifest.yaml")
+    assert manifest["platformVersion"] == "v2026.06.0"
+    assert manifest["status"] == "released"
+    # Component tags are immutable and stay pinned to the promoted candidate tags.
+    assert manifest["components"]["gateway"]["tag"] == "v2026.06.0-rc1"
+
+    summary = releasectl.load_yaml(final_results / "summary.yaml")
+    assert summary["platformVersion"] == "v2026.06.0"
+    assert summary["status"] == "passed"
+
+    notes = (final_release / "release-notes.md").read_text(encoding="utf-8")
+    assert notes.splitlines()[0] == "# v2026.06.0 Release Notes"
+    assert "Status: released" in notes
+    assert "Status: candidate" not in notes
+    assert "- gateway: `v2026.06.0-rc1`" in notes
+
+    compatibility = releasectl.load_yaml(final_release / "compatibility.yaml")
+    assert compatibility["platformVersion"] == "v2026.06.0"
+    assert compatibility["compatibility"]["gateway"]["dataplane"] == "v2026.06.0-rc1"
+    assert compatibility["compatibility"]["gateway"]["proto"] == "v2026.06.0-rc1"
+    assert compatibility["compatibility"]["helmChart"]["chartVersion"] == "0.2.3"
+
+    matrix = (final_results / "test-matrix.md").read_text(encoding="utf-8")
+    assert matrix.splitlines()[0] == "# v2026.06.0 Test Matrix"
+    assert "Overall status: `passed`" in matrix
+    assert "| gateway-build | passed | component | gateway | `make build` |" in matrix
+    assert "v2026.06.0-rc1" not in matrix
+
+    conformance = (final_results / "conformance.md").read_text(encoding="utf-8")
+    assert conformance.splitlines()[0] == "# v2026.06.0 Conformance"
+    assert "Gateway API conformance status: passed" in conformance
+    assert "v2026.06.0-rc1" not in conformance
+
+    artifacts = releasectl.load_yaml(final_results / "artifacts.yaml")
+    assert artifacts["githubRun"].endswith("/123456789")
+
+    releasectl.validate_promoted_release(tmp_path, "v2026.06.0")
+
+
+def test_promote_release_rejects_invalid_manifest_without_writing(tmp_path: Path) -> None:
+    write_promotable_candidate(tmp_path)
+    manifest_path = tmp_path / "releases/v2026.06.0-rc1/manifest.yaml"
+    manifest = releasectl.load_yaml(manifest_path)
+    manifest["platformVersion"] = "not-a-version"
+    write_yaml(manifest_path, manifest)
+
+    with pytest.raises(releasectl.jsonschema.ValidationError):
+        releasectl.promote_release(tmp_path, "v2026.06.0-rc1", "v2026.06.0")
+
+    assert not (tmp_path / "releases/v2026.06.0").exists()
+    assert not (tmp_path / "results/v2026.06.0").exists()
+
+
+def test_validate_promoted_release_rejects_stale_candidate_headers(tmp_path: Path) -> None:
+    write_promotable_candidate(tmp_path)
+    releasectl.promote_release(tmp_path, "v2026.06.0-rc1", "v2026.06.0")
+
+    (tmp_path / "releases/v2026.06.0/release-notes.md").write_text(
+        "# v2026.06.0-rc1 Release Notes\n\nStatus: candidate\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="release-notes.md"):
+        releasectl.validate_promoted_release(tmp_path, "v2026.06.0")
+
+
+def test_checked_in_v2026_06_0_metadata_is_consistent_and_not_released() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    release_dir = repo_root / "releases/v2026.06.0"
+    results_dir = repo_root / "results/v2026.06.0"
+
+    manifest = releasectl.load_yaml(release_dir / "manifest.yaml")
+    summary = releasectl.load_yaml(results_dir / "summary.yaml")
+    compatibility = releasectl.load_yaml(release_dir / "compatibility.yaml")
+
+    assert manifest["platformVersion"] == "v2026.06.0"
+    assert manifest["status"] == "retracted"
+    assert summary["platformVersion"] == "v2026.06.0"
+    assert summary["status"] == "failed"
+    assert compatibility["platformVersion"] == "v2026.06.0"
+
+    notes = (release_dir / "release-notes.md").read_text(encoding="utf-8")
+    assert notes.splitlines()[0] == "# v2026.06.0 Release Notes"
+    assert "Status: retracted" in notes
+    assert "Status: candidate" not in notes
+    assert (results_dir / "test-matrix.md").read_text(encoding="utf-8").splitlines()[0] == (
+        "# v2026.06.0 Test Matrix"
+    )
+    assert (results_dir / "conformance.md").read_text(encoding="utf-8").splitlines()[0] == (
+        "# v2026.06.0 Conformance"
+    )
+    with pytest.raises(ValueError):
+        releasectl.validate_promoted_release(repo_root, "v2026.06.0")
+
+
+def test_validate_promoted_release_rejects_non_passed_summary(tmp_path: Path) -> None:
+    write_promotable_candidate(tmp_path)
+    releasectl.promote_release(tmp_path, "v2026.06.0-rc1", "v2026.06.0")
+
+    summary_path = tmp_path / "results/v2026.06.0/summary.yaml"
+    summary = releasectl.load_yaml(summary_path)
+    summary["status"] = "failed"
+    write_yaml(summary_path, summary)
+
+    with pytest.raises(ValueError, match="final summary status must be passed"):
+        releasectl.validate_promoted_release(tmp_path, "v2026.06.0")
 
 
 def test_run_validation_marks_active_failure_and_skips_later_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
