@@ -103,3 +103,51 @@ def test_no_baseline_skips_regression_check(tmp_path: Path) -> None:
 
     assert result.returncode == 0
     assert "No baseline data available" in result.stdout
+
+
+def test_empty_today_data_fails_when_performance_succeeded(tmp_path: Path) -> None:
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    write_perf(tmp_path / yesterday.isoformat() / "performance.json", 100)
+    today_file = tmp_path / today.isoformat() / "performance.json"
+    today_file.parent.mkdir(parents=True, exist_ok=True)
+    today_file.write_text("{}\n", encoding="utf-8")
+    output = tmp_path / "github-output"
+
+    result = run_script(tmp_path, output, require_perf_data="1")
+
+    assert result.returncode != 0
+    assert "has no usable metrics" in result.stdout
+    assert "regression=true" in output.read_text(encoding="utf-8")
+
+
+def test_invalid_today_json_fails_when_performance_succeeded(tmp_path: Path) -> None:
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    write_perf(tmp_path / yesterday.isoformat() / "performance.json", 100)
+    today_file = tmp_path / today.isoformat() / "performance.json"
+    today_file.parent.mkdir(parents=True, exist_ok=True)
+    today_file.write_text("not json\n", encoding="utf-8")
+    output = tmp_path / "github-output"
+
+    result = run_script(tmp_path, output, require_perf_data="1")
+
+    assert result.returncode != 0
+    assert "is not valid JSON" in result.stdout
+    assert "regression=true" in output.read_text(encoding="utf-8")
+
+
+def test_partial_today_data_passes_when_metric_present(tmp_path: Path) -> None:
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    write_perf(tmp_path / yesterday.isoformat() / "performance.json", 100)
+    today_file = tmp_path / today.isoformat() / "performance.json"
+    today_file.parent.mkdir(parents=True, exist_ok=True)
+    today_file.write_text('{"success_rate": 1}\n', encoding="utf-8")
+    output = tmp_path / "github-output"
+
+    result = run_script(tmp_path, output, require_perf_data="1")
+
+    assert result.returncode == 0
+    assert "within baseline" in result.stdout
+    assert not output.exists() or "regression=true" not in output.read_text(encoding="utf-8")

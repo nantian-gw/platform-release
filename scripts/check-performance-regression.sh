@@ -76,11 +76,27 @@ get_saturation_rps() {
   jq -r '.saturation.throughput_rps // empty' "$1" 2>/dev/null
 }
 
+if [[ "${REQUIRE_PERF_DATA}" == "1" ]] && ! jq -e . "$today_file" >/dev/null 2>&1; then
+  echo "::error::Performance data for today ($today) is not valid JSON: $today_file"
+  mark_regression
+  echo "=== PERFORMANCE DATA MISSING ==="
+  exit 1
+fi
+
 today_p99=$(get_p99 "$today_file")
 today_success=$(get_success_rate "$today_file")
 today_cpu=$(get_cpu_avg "$today_file")
 today_mem=$(get_mem_avg "$today_file")
 today_tput=$(get_saturation_rps "$today_file")
+
+if [[ "${REQUIRE_PERF_DATA}" == "1" ]]; then
+  if [[ -z "${today_p99}" && -z "${today_success}" && -z "${today_cpu}" && -z "${today_mem}" && -z "${today_tput}" ]]; then
+    echo "::error::Performance data for today ($today) has no usable metrics: $today_file"
+    mark_regression
+    echo "=== PERFORMANCE DATA MISSING ==="
+    exit 1
+  fi
+fi
 
 echo "Today ($today): P99=${today_p99}ms, success_rate=${today_success}, CPU=${today_cpu}m, Mem=${today_mem}Mi, SaturationRPS=${today_tput:-N/A}"
 

@@ -181,6 +181,11 @@ def test_nightly_performance_regression_gate_fails_job() -> None:
     data = load_workflow("nightly-conformance-perf.yml")
     steps = data["jobs"]["commit-results"]["steps"]
 
+    generator_step = next(
+        step for step in steps if step.get("name") == "Generate nightly results"
+    )
+    assert generator_step["id"] == "generate_results"
+
     regression_step = next(
         step for step in steps if step.get("name") == "Check performance regression"
     )
@@ -191,13 +196,15 @@ def test_nightly_performance_regression_gate_fails_job() -> None:
         == "${{ needs.performance.result == 'success' && '1' || '0' }}"
     )
 
-    commit_step = next(
-        step
-        for step in steps
-        if step.get("name") == "Commit and push results (summary only, raw logs archived)"
-    )
-    assert "always()" in commit_step["if"]
-    assert "!cancelled()" in commit_step["if"]
+    for name in (
+        "Commit and push results (summary only, raw logs archived)",
+        "Cleanup old results",
+        "Commit cleanup",
+    ):
+        step = next(step for step in steps if step.get("name") == name)
+        assert "always()" in step["if"]
+        assert "!cancelled()" in step["if"]
+        assert "steps.generate_results.outcome == 'success'" in step["if"]
 
     fail_step = next(
         step for step in steps if step.get("name") == "Fail on performance regression"
