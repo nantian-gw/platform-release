@@ -163,6 +163,62 @@ def test_nightly_performance_resource_sampler_falls_back_to_kubelet_summary() ->
     assert "app=nantian-gw-dataplane" in script
 
 
+def test_nightly_performance_tolerates_echo_basic_kind_load_failure() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["performance"]["steps"]
+    load_step = next(step for step in steps if step.get("name") == "Load images into kind")
+    script = load_step["run"]
+    lines = script.replace("\\\n", " ").splitlines()
+
+    assert "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in script
+    assert "|| {" in script
+    assert "echo_basic_load_output" in script
+    assert "%25" in script
+    assert "%0D" in script
+    assert "%0A" in script
+    assert 'echo "::warning::kind load of echo-basic failed' in script
+    for image in ('"${CONTROLPLANE_IMAGE}"', '"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
+        line = next(line for line in lines if "kind load docker-image" in line and image in line)
+        assert "||" not in line
+
+
+def test_nightly_conformance_tolerates_echo_basic_kind_load_failure() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["conformance"]["steps"]
+    load_step = next(step for step in steps if step.get("name") == "Load images into kind")
+
+    assert (
+        "kind load docker-image registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0"
+        in load_step["run"]
+    )
+    assert "|| true" in load_step["run"]
+
+
+def test_nightly_performance_tolerates_echo_basic_pull_failure_and_waits_for_registry_pull() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["performance"]["steps"]
+    pull_step = next(step for step in steps if step.get("name") == "Pull dataplane images")
+    pulls = pull_step["run"].replace("\\\n", " ").splitlines()
+    echo_pull = next(
+        line
+        for line in pulls
+        if "docker pull registry.k8s.io/gateway-api/conformance/echo-basic:v0.1.0" in line
+    )
+    assert "||" in echo_pull
+    assert "::warning::" in echo_pull
+    for image in ('"${DATAPLANE_IMAGE}"', "peterevans/vegeta:latest"):
+        line = next(line for line in pulls if "docker pull" in line and image in line)
+        assert "||" not in line
+
+    deploy_step = next(
+        step for step in steps if step.get("name") == "Deploy backend + Gateway (multi-path)"
+    )
+    assert (
+        "kubectl wait --for=condition=ready pod/perf-backend -n nantian-gw --timeout=180s"
+        in deploy_step["run"]
+    )
+
+
 def test_nightly_performance_resource_samples_include_diagnostics() -> None:
     data = load_workflow("nightly-conformance-perf.yml")
     steps = data["jobs"]["performance"]["steps"]
