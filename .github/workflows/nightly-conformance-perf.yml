@@ -286,7 +286,7 @@ jobs:
             echo_basic_load_output="${echo_basic_load_output//'%'/%25}"
             echo_basic_load_output="${echo_basic_load_output//$'\r'/%0D}"
             echo_basic_load_output="${echo_basic_load_output//$'\n'/%0A}"
-            echo "::warning::kind load of echo-basic failed (multi-platform content digest not present); the node will pull it from the registry: ${echo_basic_load_output}"
+            echo "::warning::kind load of echo-basic failed; the node will pull it from the registry: ${echo_basic_load_output}"
           }
           kind load docker-image peterevans/vegeta:latest --name "${CLUSTER_NAME}"
 
