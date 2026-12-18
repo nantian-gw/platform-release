@@ -231,3 +231,39 @@ def test_nightly_performance_resource_samples_include_diagnostics() -> None:
     assert "kubectl-top" in script
     assert "cpu_m" in script
     assert "mem_mi" in script
+
+
+def test_nightly_performance_regression_gate_fails_job() -> None:
+    data = load_workflow("nightly-conformance-perf.yml")
+    steps = data["jobs"]["commit-results"]["steps"]
+
+    generator_step = next(
+        step for step in steps if step.get("name") == "Generate nightly results"
+    )
+    assert generator_step["id"] == "generate_results"
+
+    regression_step = next(
+        step for step in steps if step.get("name") == "Check performance regression"
+    )
+    assert regression_step["id"] == "perf_regression"
+    assert regression_step.get("continue-on-error") is not True
+    assert (
+        regression_step["env"]["REQUIRE_PERF_DATA"]
+        == "${{ needs.performance.result == 'success' && '1' || '0' }}"
+    )
+
+    for name in (
+        "Commit and push results (summary only, raw logs archived)",
+        "Cleanup old results",
+        "Commit cleanup",
+    ):
+        step = next(step for step in steps if step.get("name") == name)
+        assert "always()" in step["if"]
+        assert "!cancelled()" in step["if"]
+        assert "steps.generate_results.outcome == 'success'" in step["if"]
+
+    fail_step = next(
+        step for step in steps if step.get("name") == "Fail on performance regression"
+    )
+    assert "steps.perf_regression.outputs.regression == 'true'" in fail_step["if"]
+    assert fail_step["run"].strip() == "exit 1"

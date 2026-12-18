@@ -824,6 +824,7 @@ jobs:
           path: artifacts
 
       - name: Generate nightly results
+        id: generate_results
         run: |
           DATE=$(date -u +%Y-%m-%d)
           RESULTS_DIR="results/nightly/${DATE}"
@@ -942,11 +943,14 @@ jobs:
           cat "${RESULTS_DIR}/summary.md"
 
       - name: Check performance regression
+        id: perf_regression
         if: ${{ always() }}
-        continue-on-error: true
+        env:
+          REQUIRE_PERF_DATA: ${{ needs.performance.result == 'success' && '1' || '0' }}
         run: RESULTS_DIR=results/nightly bash scripts/check-performance-regression.sh
 
       - name: Commit and push results (summary only, raw logs archived)
+        if: ${{ always() && !cancelled() && steps.generate_results.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -972,9 +976,11 @@ jobs:
           if-no-files-found: warn
 
       - name: Cleanup old results
+        if: ${{ always() && !cancelled() && steps.generate_results.outcome == 'success' }}
         run: RETENTION_DAYS=30 bash scripts/cleanup-old-runs.sh
 
       - name: Commit cleanup
+        if: ${{ always() && !cancelled() && steps.generate_results.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -985,3 +991,7 @@ jobs:
           fi
           git commit -m "chore(results): cleanup run.log files older than 30 days"
           git push
+
+      - name: Fail on performance regression
+        if: ${{ always() && steps.perf_regression.outputs.regression == 'true' }}
+        run: exit 1
