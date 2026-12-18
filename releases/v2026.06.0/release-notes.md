@@ -1,6 +1,8 @@
-# v2026.06.0-rc4 Release Notes
+# v2026.06.0 Release Notes
 
-Status: candidate
+Status: retracted
+
+This release is not published: validation evidence records a failed install-validation check and skipped Gateway API conformance. See `results/v2026.06.0/summary.yaml`.
 
 ## Component Tags
 
