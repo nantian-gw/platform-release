@@ -13,6 +13,8 @@ import yaml
 
 
 CANONICAL_CHART_REPO = "https://chart.nantian.dev"
+PLATFORM_VERSION_PATTERN = r"^v[0-9]{4}\.[0-9]{2}\.[0-9]+(-(rc|alpha|beta)\.?[0-9]+)?$"
+FINAL_VERSION_PATTERN = r"^v[0-9]{4}\.[0-9]{2}\.[0-9]+$"
 
 
 def atomic_write_text(path: Path, content: str, encoding: str = "utf-8") -> None:

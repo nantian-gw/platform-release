@@ -12,8 +12,8 @@ if [[ $# -ne 1 ]]; then
 fi
 
 platform_version="$1"
-version_pattern='^v[0-9]{4}\.[0-9]{2}\.[0-9]+(-(rc|alpha|beta)\.?[0-9]+)?$'
 python_bin="${PYTHON_BIN:-$SCRIPT_DIR/../.venv/bin/python3}"
+version_pattern="$("${python_bin}" -c 'import sys; sys.path.insert(0, sys.argv[1]); from tools import releasectl; print(releasectl.PLATFORM_VERSION_PATTERN)' "${SCRIPT_DIR}/..")"
 
 if [[ ! "${platform_version}" =~ ${version_pattern} ]]; then
   echo "platform version must match ${version_pattern}" >&2
