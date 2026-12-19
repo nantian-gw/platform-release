@@ -27,3 +27,15 @@ def test_helm_validation_covers_lint_and_template_render() -> None:
     assert commands["helm-lint"] == "helm lint charts/nantian-gw"
     assert commands["helm-template"] == "helm template --debug charts/nantian-gw"
 
+
+def test_dashboard_validation_uses_lockfile() -> None:
+    commands = validation_commands(load_registry(), "dashboard")
+
+    assert commands["dashboard-check"] == "npm ci && npm run check"
+
+
+def test_website_validation_uses_lockfile_and_runs_tests() -> None:
+    commands = validation_commands(load_registry(), "website")
+
+    assert commands["website-check"] == "npm ci && npm run check && npm test && npm run build"
+
