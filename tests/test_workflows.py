@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import yaml
@@ -267,3 +268,34 @@ def test_nightly_performance_regression_gate_fails_job() -> None:
     )
     assert "steps.perf_regression.outputs.regression == 'true'" in fail_step["if"]
     assert fail_step["run"].strip() == "exit 1"
+
+
+def test_workflow_actions_are_pinned_to_full_commit_sha() -> None:
+    workflow_dir = Path(__file__).resolve().parents[1] / ".github/workflows"
+    mutable_refs = []
+
+    def collect_uses(node: object) -> list[str]:
+        if isinstance(node, dict):
+            refs = []
+            for key, value in node.items():
+                if key == "uses" and isinstance(value, str):
+                    refs.append(value)
+                else:
+                    refs.extend(collect_uses(value))
+            return refs
+        if isinstance(node, list):
+            refs = []
+            for item in node:
+                refs.extend(collect_uses(item))
+            return refs
+        return []
+
+    for path in sorted(workflow_dir.iterdir()):
+        if path.suffix not in {".yml", ".yaml"}:
+            continue
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for ref in collect_uses(data):
+            if not re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", ref):
+                mutable_refs.append(f"{path.name}: {ref}")
+
+    assert mutable_refs == [], f"unpinned action refs: {mutable_refs}"
