@@ -32,12 +32,12 @@ components:
     repo: https://github.com/nantian-gw/dashboard
     validate:
       - id: dashboard-check
-        run: npm install && npm run check
+        run: npm ci && npm run check
   website:
     repo: https://github.com/nantian-gw/website
     validate:
       - id: website-check
-        run: npm install && npm run check && npm run build
+        run: npm ci && npm run check && npm test && npm run build
   helm-charts:
     repo: https://github.com/nantian-gw/helm-charts
     validate:
