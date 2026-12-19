@@ -952,16 +952,10 @@ jobs:
       - name: Commit and push results (summary only, raw logs archived)
         if: ${{ always() && !cancelled() && steps.generate_results.outcome == 'success' }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add results/nightly/
-          if git diff --staged --quiet; then
-            echo "No changes to commit."
-            exit 0
-          fi
           DATE=$(date -u +%Y-%m-%d)
-          git commit -m "chore(results): record nightly conformance + performance for ${DATE}"
-          git push
+          bash scripts/commit-and-push-results.sh \
+            "chore(results): record nightly conformance + performance for ${DATE}" \
+            results/nightly/
 
       - name: Upload raw logs as artifacts
         if: always()
@@ -982,15 +976,9 @@ jobs:
       - name: Commit cleanup
         if: ${{ always() && !cancelled() && steps.generate_results.outcome == 'success' }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add results/nightly/
-          if git diff --staged --quiet; then
-            echo "No cleanup changes."
-            exit 0
-          fi
-          git commit -m "chore(results): cleanup run.log files older than 30 days"
-          git push
+          bash scripts/commit-and-push-results.sh \
+            "chore(results): cleanup run.log files older than 30 days" \
+            results/nightly/
 
       - name: Fail on performance regression
         if: ${{ always() && steps.perf_regression.outputs.regression == 'true' }}
