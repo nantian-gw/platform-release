@@ -1130,3 +1130,133 @@ exit 1
 
     manifest = releasectl.load_yaml(repo_root / "releases/v2026.06.0-rc1/manifest.yaml")
     assert isinstance(manifest["releaseDate"], str)
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_repo_schema(name: str) -> dict:
+    return releasectl.load_schema(REPO_ROOT / "schemas" / name)
+
+
+def versioned_release_documents(version: str) -> tuple[dict, dict]:
+    manifest = releasectl.load_yaml(REPO_ROOT / "releases/v2026.08.0-alpha.1/manifest.yaml")
+    summary = releasectl.load_yaml(REPO_ROOT / "results/v2026.08.0-alpha.1/summary.yaml")
+    manifest["platformVersion"] = version
+    summary["platformVersion"] = version
+    return manifest, summary
+
+
+def test_repository_schemas_match_canonical_version_patterns() -> None:
+    manifest_schema = load_repo_schema("manifest.schema.json")
+    summary_schema = load_repo_schema("summary.schema.json")
+
+    assert manifest_schema["properties"]["platformVersion"]["pattern"] == releasectl.PLATFORM_VERSION_PATTERN
+    assert summary_schema["properties"]["platformVersion"]["pattern"] == releasectl.PLATFORM_VERSION_PATTERN
+    assert manifest_schema["properties"]["baseRelease"]["pattern"] == releasectl.FINAL_VERSION_PATTERN
+
+
+def test_committed_alpha_manifest_and_summary_validate() -> None:
+    manifest = releasectl.load_yaml(REPO_ROOT / "releases/v2026.08.0-alpha.1/manifest.yaml")
+    summary = releasectl.load_yaml(REPO_ROOT / "results/v2026.08.0-alpha.1/summary.yaml")
+
+    releasectl.jsonschema.validate(manifest, load_repo_schema("manifest.schema.json"))
+    releasectl.jsonschema.validate(summary, load_repo_schema("summary.schema.json"))
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "v2026.06.0",
+        "v2026.06.0-rc1",
+        "v2026.06.0-rc.1",
+        "v2026.08.0-alpha.1",
+        "v2026.08.0-beta.1",
+        "v2026.08.0-beta1",
+    ],
+)
+def test_repository_schemas_accept_valid_platform_versions(version: str) -> None:
+    manifest, summary = versioned_release_documents(version)
+
+    releasectl.jsonschema.validate(manifest, load_repo_schema("manifest.schema.json"))
+    releasectl.jsonschema.validate(summary, load_repo_schema("summary.schema.json"))
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "v2026.06.0-alpha",
+        "v2026.06.0-alpha.",
+        "v2026.08.0-beta",
+        "v2026.06.0-gamma1",
+        "v2026.06.0-",
+        "v2026.06.0-rc-1",
+        "v2026.06.0-ALPHA.1",
+        "v2026.6.0",
+        "2026.06.0",
+        "v2026.06",
+        "v2026.06.0-rc1-extra",
+        "",
+    ],
+)
+def test_repository_schemas_reject_invalid_platform_versions(version: str) -> None:
+    manifest, summary = versioned_release_documents(version)
+
+    with pytest.raises(releasectl.jsonschema.ValidationError):
+        releasectl.jsonschema.validate(manifest, load_repo_schema("manifest.schema.json"))
+    with pytest.raises(releasectl.jsonschema.ValidationError):
+        releasectl.jsonschema.validate(summary, load_repo_schema("summary.schema.json"))
+
+
+def resolve_release_script_env(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo_root = tmp_path / "repo"
+    shutil.copytree(REPO_ROOT / "scripts", repo_root / "scripts")
+    shutil.copytree(REPO_ROOT / "tools", repo_root / "tools")
+    env = os.environ.copy()
+    for name in (
+        "GATEWAY_TAG",
+        "DATAPLANE_TAG",
+        "PROTO_TAG",
+        "DASHBOARD_TAG",
+        "WEBSITE_TAG",
+        "HELM_CHARTS_TAG",
+        "GATEWAY_IMAGE_DIGEST",
+        "DATAPLANE_IMAGE_DIGEST",
+        "HELM_CHART_VERSION",
+    ):
+        env.pop(name, None)
+    env["PYTHON_BIN"] = str(REPO_ROOT / ".venv/bin/python3")
+    return repo_root, env
+
+
+@pytest.mark.parametrize("version", ["v2026.06.0-rc1", "v2026.08.0-alpha.1", "v2026.08.0-beta.1"])
+def test_resolve_release_accepts_supported_platform_versions(tmp_path: Path, version: str) -> None:
+    repo_root, env = resolve_release_script_env(tmp_path)
+
+    result = subprocess.run(
+        [str(repo_root / "scripts/resolve-release.sh"), version],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert "platform version must match" not in result.stderr
+    assert "missing required environment variable: GATEWAY_TAG" in result.stderr
+
+
+@pytest.mark.parametrize("version", ["v2026.06.0-alpha", "v2026.06.0-gamma1", "v2026.6.0"])
+def test_resolve_release_rejects_invalid_platform_versions(tmp_path: Path, version: str) -> None:
+    repo_root, env = resolve_release_script_env(tmp_path)
+
+    result = subprocess.run(
+        [str(repo_root / "scripts/resolve-release.sh"), version],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 1
+    assert "platform version must match" in result.stderr
